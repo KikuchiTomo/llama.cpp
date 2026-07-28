@@ -360,6 +360,7 @@ struct llm_tokenizer_bpe : llm_tokenizer {
                 };
                 break;
             case LLAMA_VOCAB_PRE_TYPE_GPT2:
+            case LLAMA_VOCAB_PRE_TYPE_GPT2_SMALL_JAPANESE_CHAR:
             case LLAMA_VOCAB_PRE_TYPE_MPT:
             case LLAMA_VOCAB_PRE_TYPE_OLMO:
             case LLAMA_VOCAB_PRE_TYPE_JAIS:
@@ -692,7 +693,10 @@ struct llm_tokenizer_bpe_session {
                 const std::string str = std::string(symbol.text, symbol.n);
                 const auto token = vocab.text_to_token(str);
 
-                if (token == LLAMA_TOKEN_NULL) {
+                if (vocab.get_pre_type() == LLAMA_VOCAB_PRE_TYPE_GPT2_SMALL_JAPANESE_CHAR
+                        && (str == "\u010A" || str == "\u0120")) {
+                    output.push_back(vocab.text_to_token("[UNK]"));
+                } else if (token == LLAMA_TOKEN_NULL) {
                     for (auto j = str.begin(); j != str.end(); ++j) {
                         llama_token token_multibyte = LLAMA_TOKEN_NULL;
                         if (tokenizer.byte_encode) {
@@ -2268,6 +2272,9 @@ void llama_vocab::impl::load(llama_model_loader & ml, const LLM_KV & kv) {
                 tokenizer_pre == "megrez") {
                 pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN2;
             } else if (
+                tokenizer_pre == "gpt2-small-japanese-char") {
+                pre_type = LLAMA_VOCAB_PRE_TYPE_GPT2_SMALL_JAPANESE_CHAR;
+            } else if (
                 tokenizer_pre == "gpt-4o" ||
                 tokenizer_pre == "llama4" ||
                 tokenizer_pre == "kanana2" ||
@@ -2517,6 +2524,12 @@ void llama_vocab::impl::load(llama_model_loader & ml, const LLM_KV & kv) {
             } else {
                 id = new_id;
             }
+        }
+        if (pre_type == LLAMA_VOCAB_PRE_TYPE_GPT2_SMALL_JAPANESE_CHAR) {
+            special_unk_id = 0;
+            special_pad_id = 1;
+            special_bos_id = 2;
+            special_eos_id = 3;
         }
 
         // Handle add_bos, add_eos and add_sep
