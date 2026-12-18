@@ -1199,9 +1199,49 @@ static void ggml_compute_forward_mul_mat_one_chunk(
     // 16 * 2, accounting for mmla kernels
     float tmp[32];
 
+#if defined(__AVX2__)
+    // Q5_K / Q6_K × Q8_K: 隣り合う複数列を 1 回の呼び出しで計算する．重みの展開を列の間で使い回すだけで，各列の結果は 1 列ずつの vec_dot と同じ
+    const bool mc_on = (num_rows_per_vec_dot == 1 && src1->type != vec_dot_type && (type == GGML_TYPE_Q5_K || type == GGML_TYPE_Q6_K)) ? true : false;
+    typedef void (*mc_dot_t)(int, float *, size_t, const void *, const void *, size_t);
+    const mc_dot_t mc_dot2 = type == GGML_TYPE_Q5_K ? ggml_vec_dot_q5_K_q8_K_x2 : ggml_vec_dot_q6_K_q8_K_x2;
+    const mc_dot_t mc_dot4 = type == GGML_TYPE_Q5_K ? ggml_vec_dot_q5_K_q8_K_x4 : ggml_vec_dot_q6_K_q8_K_x4;
+    const mc_dot_t mc_dot8 = type == GGML_TYPE_Q5_K ? ggml_vec_dot_q5_K_q8_K_x8 : ggml_vec_dot_q6_K_q8_K_x8;
+    float tmp_mc[8 * 16];
+#endif
+
     for (int64_t iir1 = ir1_start; iir1 < ir1_end; iir1 += blck_1) {
         for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
             for (int64_t ir1 = iir1; ir1 < iir1 + blck_1 && ir1 < ir1_end; ir1 += num_rows_per_vec_dot) {
+#if defined(__AVX2__)
+                if (mc_on) {
+                    const int64_t i13m = (ir1 / (ne12 * ne1));
+                    const int64_t i12m = (ir1 - i13m * ne12 * ne1) / ne1;
+                    const int64_t i11m = (ir1 - i13m * ne12 * ne1 - i12m * ne1);
+                    // 同じ (i12, i13) の中で，ブロックの終わりを超えない列数
+                    int64_t avail = MIN(iir1 + blck_1, ir1_end) - ir1;
+                    avail = MIN(avail, ne11 - i11m);
+                    int g = 1;
+                    mc_dot_t fn = NULL;
+                    if (avail >= 8) { g = 8; fn = mc_dot8; }
+                    else if (avail >= 4) { g = 4; fn = mc_dot4; }
+                    else if (avail >= 2) { g = 2; fn = mc_dot2; }
+                    if (g > 1) {
+                        const int64_t i03m = i13m / r3;
+                        const int64_t i02m = i12m / r2;
+                        const char * src0_rowm = (const char*)src0->data + (0 + i02m * nb02 + i03m * nb03);
+                        const char * src1_colm = (const char*)wdata + (i11m + i12m * ne11 + i13m * ne12 * ne11) * row_size;
+                        float * dst_colm = (float*)((char*)dst->data + (i11m * nb1 + i12m * nb2 + i13m * nb3));
+                        for (int64_t ir0 = iir0; ir0 < iir0 + blck_0 && ir0 < ir0_end; ++ir0) {
+                            fn(ne00, &tmp_mc[ir0 - iir0], 16, src0_rowm + ir0 * nb01, src1_colm, row_size);
+                        }
+                        for (int cn = 0; cn < g; ++cn) {
+                            memcpy(&dst_colm[iir0 + cn * nb1 / nb0], tmp_mc + cn * 16, (MIN(iir0 + blck_0, ir0_end) - iir0) * sizeof(float));
+                        }
+                        ir1 += g - num_rows_per_vec_dot;
+                        continue;
+                    }
+                }
+#endif
                 const int64_t i13 = (ir1 / (ne12 * ne1));
                 const int64_t i12 = (ir1 - i13 * ne12 * ne1) / ne1;
                 const int64_t i11 = (ir1 - i13 * ne12 * ne1 - i12 * ne1);

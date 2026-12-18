@@ -50,6 +50,12 @@ void ggml_vec_dot_nvfp4_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const vo
 void ggml_vec_dot_q2_K_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc);
 void ggml_vec_dot_q3_K_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc);
 void ggml_vec_dot_q4_K_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc);
+#if defined(__AVX2__)
+// 複数列を同時に計算する(各列の結果は ggml_vec_dot_q5_K_q8_K / q6_K と 1 ビットも変わらない)．s[c*bs] に出力し，vy は列の間隔 by バイトで並ぶ
+#define HAJIME_MC_DECL(T, N) void ggml_vec_dot_##T##_q8_K_x##N(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, const void * GGML_RESTRICT vy, size_t by);
+HAJIME_MC_DECL(q5_K, 2) HAJIME_MC_DECL(q5_K, 4) HAJIME_MC_DECL(q5_K, 8)
+HAJIME_MC_DECL(q6_K, 2) HAJIME_MC_DECL(q6_K, 4) HAJIME_MC_DECL(q6_K, 8)
+#endif
 void ggml_vec_dot_q5_K_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc);
 void ggml_vec_dot_q6_K_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc);
 
